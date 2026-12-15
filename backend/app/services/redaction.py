@@ -59,12 +59,15 @@ class RedactionEngine:
         cls._cache, cls._ts = [], 0
 
     def _patterns(self) -> List[Tuple[str,str,Pattern[str],str,bool]]:
-        return [(n,c,p,r,True) for n,c,p,r in self._load()] + [(n,c,p,f"[REDACTED:{n}]",False) for n,c,p in BUILTIN]
+        return [(n,c,p,f"[REDACTED:{n}]",False) for n,c,p in BUILTIN] + [(n,c,p,r,True) for n,c,p,r in self._load()]
 
     def redact_text(self, text: str) -> Tuple[str, List[RedactionMatch]]:
         if not text: return "", []
         m: List[Tuple[int,int,str,str,str,bool,callable]] = []
-        cs: List[Tuple[int,int]] = []
+        # Track match positions with their ic flag for overlap resolution
+        # Since _patterns returns built-in first, built-in rules take precedence
+        custom_positions: List[Tuple[int,int]] = []
+        builtin_positions: List[Tuple[int,int]] = []
         for n,c,p,r,ic in self._patterns():
             for x in p.finditer(text):
                 v = x.group()
@@ -76,10 +79,13 @@ class RedactionEngine:
                 elif n=="BEARER_TOKEN": fn = lambda _: "Bearer [REDACTED:BEARER_TOKEN]"
                 elif n=="GENERIC_API_KEY": fn = lambda _: 'api_key="[REDACTED:API_KEY]"'
                 m.append((x.start(), x.end(), n, c, r, ic, fn))
-                if ic: cs.append((x.start(), x.end()))
+                if ic: custom_positions.append((x.start(), x.end()))
+                else: builtin_positions.append((x.start(), x.end()))
         fl = []
         for s,e,n,c,r,ic,fn in m:
-            if not ic and any(not (e <= a or s >= b) for a,b in cs): continue
+            # Skip custom rules if they overlap with any built-in rule.
+            # Built-in rules take precedence (since _patterns returns built-in first).
+            if ic and any(not (e <= a or s >= b) for a,b in builtin_positions): continue
             fl.append((s,e,n,c,r,ic,fn))
         fl.sort(key=lambda x: (x[0], -(x[1]-x[0])))
         fnl, le = [], -1
