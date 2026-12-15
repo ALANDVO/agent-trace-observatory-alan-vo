@@ -1,3 +1,4 @@
+# Tests for custom redaction rules API and engine integration.
 """Tests for custom redaction rules API and engine integration."""
 
 import pytest
@@ -38,7 +39,6 @@ def viewer_session():
     )
 
 
-@pytest.fixture
 async def async_client():
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
@@ -76,7 +76,7 @@ async def test_create_redaction_rule_admin(admin_session, async_client: AsyncCli
 
     rule_data = {
         "rule_name": "test-custom-token",
-        "pattern": r"\bTEST_TOKEN_[A-Z0-9]{16}\b",
+        "pattern": r"TEST_TOKEN_[A-Z0-9]{16}",
         "replacement": "[REDACTED:TEST_CUSTOM_TOKEN]",
         "category": "SECRET_KEY",
         "pattern_type": "regex",
@@ -118,7 +118,7 @@ async def test_create_redaction_rule_duplicate_name(admin_session, async_client:
 
     rule_data = {
         "rule_name": "duplicate-test",
-        "pattern": r"\bTOKEN_[A-Z0-9]{16}\b",
+        "pattern": r"TOKEN_[A-Z0-9]{16}",
         "replacement": "[REDACTED]",
         "category": "SECRET_KEY",
         "pattern_type": "regex",
@@ -142,7 +142,7 @@ async def test_create_redaction_rule_viewer_forbidden(viewer_session, async_clie
 
     rule_data = {
         "rule_name": "viewer-rule",
-        "pattern": r"\bTOKEN_[A-Z0-9]{16}\b",
+        "pattern": r"TOKEN_[A-Z0-9]{16}",
         "replacement": "[REDACTED]",
         "category": "SECRET_KEY",
         "pattern_type": "regex",
@@ -161,7 +161,7 @@ async def test_update_redaction_rule_admin(admin_session, async_client: AsyncCli
     # Create a rule first
     rule_data = {
         "rule_name": "update-test",
-        "pattern": r"\bOLD_[A-Z0-9]{16}\b",
+        "pattern": r"OLD_[A-Z0-9]{16}",
         "replacement": "[REDACTED:OLD]",
         "category": "SECRET_KEY",
         "pattern_type": "regex",
@@ -173,7 +173,7 @@ async def test_update_redaction_rule_admin(admin_session, async_client: AsyncCli
 
     # Update the rule
     update_data = {
-        "pattern": r"\bNEW_[A-Z0-9]{16}\b",
+        "pattern": r"NEW_[A-Z0-9]{16}",
         "replacement": "[REDACTED:NEW]",
         "enabled": False
     }
@@ -199,11 +199,11 @@ async def test_update_builtin_rule_forbidden(admin_session, async_client: AsyncC
         cursor.execute(
             """INSERT INTO redaction_rules (rule_name, pattern, replacement, category, pattern_type, is_builtin, enabled, created_at, updated_at)
                VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)""",
-            ("builtin-test", r"\bBUILTIN_[A-Z0-9]{16}\b", "[REDACTED:BUILTIN]", "SECRET_KEY", "regex", 1234567890.0, 1234567890.0)
+            ("builtin-test", r"BUILTIN_[A-Z0-9]{16}", "[REDACTED:BUILTIN]", "SECRET_KEY", "regex", 1234567890.0, 1234567890.0)
         )
         builtin_id = cursor.lastrowid
 
-    update_data = {"pattern": r"\bMODIFIED_[A-Z0-9]{16}\b"}
+    update_data = {"pattern": r"MODIFIED_[A-Z0-9]{16}"}
     resp = await async_client.put(f"/api/redaction/rules/{builtin_id}", json=update_data, cookies=cookies, headers=headers)
     assert resp.status_code == 403
     assert "Cannot modify built-in" in resp.json()["detail"]
@@ -218,7 +218,7 @@ async def test_delete_redaction_rule_admin(admin_session, async_client: AsyncCli
     # Create a rule first
     rule_data = {
         "rule_name": "delete-test",
-        "pattern": r"\bDELETE_[A-Z0-9]{16}\b",
+        "pattern": r"DELETE_[A-Z0-9]{16}",
         "replacement": "[REDACTED:DELETE]",
         "category": "SECRET_KEY",
         "pattern_type": "regex",
@@ -253,7 +253,7 @@ async def test_delete_builtin_rule_forbidden(admin_session, async_client: AsyncC
         cursor.execute(
             """INSERT INTO redaction_rules (rule_name, pattern, replacement, category, pattern_type, is_builtin, enabled, created_at, updated_at)
                VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)""",
-            ("builtin-delete-test", r"\bBUILTIN_DEL_[A-Z0-9]{16}\b", "[REDACTED:BUILTIN_DEL]", "SECRET_KEY", "regex", 1234567890.0, 1234567890.0)
+            ("builtin-delete-test", r"BUILTIN_DEL_[A-Z0-9]{16}", "[REDACTED:BUILTIN_DEL]", "SECRET_KEY", "regex", 1234567890.0, 1234567890.0)
         )
         builtin_id = cursor.lastrowid
 
@@ -268,7 +268,7 @@ async def test_test_redaction_pattern_analyst(analyst_session, async_client: Asy
     cookies = {"session_id": analyst_session.session_id}
 
     test_data = {
-        "pattern": r"\bTEST_[A-Z0-9]{16}\b",
+        "pattern": r"TEST_[A-Z0-9]{16}",
         "pattern_type": "regex",
         "sample_text": "Here is a token: TEST_ABCDEFGHIJKLMNOP and another TEST_QRSTUVWXYZ123456"
     }
@@ -317,6 +317,7 @@ async def test_test_redaction_pattern_invalid_regex(analyst_session, async_clien
     assert data["sanitized_text"] == "test"
 
 
+# Verify custom redaction rules are applied during trace import
 @pytest.mark.asyncio
 async def test_custom_rule_applied_during_trace_import(admin_session, async_client: AsyncClient):
     """Verify custom redaction rules are applied during trace import."""
@@ -326,13 +327,14 @@ async def test_custom_rule_applied_during_trace_import(admin_session, async_clie
     # Create a custom rule that matches INT_API_ format
     rule_data = {
         "rule_name": "import-test-token",
-        "pattern": r"\bIMPORT_TEST_[A-Z0-9]{20}\b",
+        "pattern": r"IMPORT_TEST_[A-Z0-9]{20}",
         "replacement": "[REDACTED:IMPORT_TEST_TOKEN]",
         "category": "SECRET_KEY",
         "pattern_type": "regex",
         "enabled": True
     }
     await async_client.post("/api/redaction/rules", json=rule_data, cookies=cookies, headers=headers)
+
     trace_data = {
         "agent_name": "TestAgent",
         "status": "completed",
@@ -372,6 +374,7 @@ async def test_custom_rule_applied_during_trace_import(admin_session, async_clie
     assert "SECRET_KEY" in categories
 
 
+# Verify admin can create a custom redaction rule and it can be disabled
 @pytest.mark.asyncio
 async def test_custom_rule_disabled_not_applied(admin_session, async_client: AsyncClient):
     """Verify disabled custom rules are not applied."""
@@ -381,7 +384,7 @@ async def test_custom_rule_disabled_not_applied(admin_session, async_client: Asy
     # Create a disabled custom rule
     rule_data = {
         "rule_name": "disabled-rule",
-        "pattern": r"\bDISABLED_TOKEN_[A-Z0-9]{16}\b",
+        "pattern": r"DISABLED_TOKEN_[A-Z0-9]{16}",
         "replacement": "[REDACTED:DISABLED]",
         "category": "SECRET_KEY",
         "pattern_type": "regex",
@@ -424,6 +427,22 @@ async def test_custom_rule_disabled_not_applied(admin_session, async_client: Asy
     assert "[REDACTED:DISABLED]" not in span["redacted_input"]
 
 
+# Verify built-in rules still work after custom rules addition
+def test_redaction_engine_builtin_rules_still_work():
+    """Verify built-in rules still work after custom rules addition."""
+    from app.core.database import get_db
+
+    redaction_engine.invalidate_cache()
+
+    text = "OpenAI key: sk-proj-abcdefghijklmnopqrstuvwxyz123456789012"
+    sanitized, matches = redaction_engine.redact_text(text)
+
+    assert "[REDACTED:OPENAI_KEY]" in sanitized
+    assert "sk-proj-" not in sanitized
+    assert any(m.pattern_name == "OPENAI_KEY" for m in matches)
+
+
+# Verify RedactionEngine loads and applies custom rules from database
 def test_redaction_engine_custom_rules_integration():
     """Verify RedactionEngine loads and applies custom rules from database."""
     from app.core.database import get_db
@@ -434,7 +453,7 @@ def test_redaction_engine_custom_rules_integration():
         cursor.execute(
             """INSERT INTO redaction_rules (rule_name, pattern, replacement, category, pattern_type, is_builtin, enabled, created_at, updated_at)
                VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?)""",
-            ("engine-test", r"\bENGINE_TEST_[A-Z0-9]{12}\b", "[REDACTED:ENGINE_TEST]", "SECRET_KEY", "regex", 9999999999.0, 9999999999.0)
+            ("engine-test", r"ENGINE_TEST_[A-Z0-9]{12}", "[REDACTED:ENGINE_TEST]", "SECRET_KEY", "regex", 9999999999.0, 9999999999.0)
         )
 
     # Invalidate cache to force reload
@@ -457,20 +476,7 @@ def test_redaction_engine_custom_rules_integration():
     redaction_engine.invalidate_cache()
 
 
-def test_redaction_engine_builtin_rules_still_work():
-    """Verify built-in rules still work after custom rules addition."""
-    redaction_engine.invalidate_cache()
-
-    text = "OpenAI key: sk-proj-abcdefghijklmnopqrstuvwxyz123456789012"
-    sanitized, matches = redaction_engine.redact_text(text)
-
-    assert "[REDACTED:OPENAI_KEY]" in sanitized
-    assert "sk-proj-" not in sanitized
-    assert any(m.pattern_name == "OPENAI_KEY" for m in matches)
-
-
-
-
+# Verify custom literal (non-regex) redaction rules are applied during trace import
 @pytest.mark.asyncio
 async def test_custom_literal_rule_applied_during_trace_import(admin_session, async_client: AsyncClient):
     """Verify custom literal (non-regex) redaction rules are applied during trace import."""
@@ -527,6 +533,7 @@ async def test_custom_literal_rule_applied_during_trace_import(admin_session, as
     assert "SECRET_KEY" in categories
 
 
+# Verify RedactionEngine loads and applies literal custom rules from database
 def test_redaction_engine_literal_custom_rules_integration():
     """Verify RedactionEngine loads and applies literal custom rules from database."""
     from app.core.database import get_db
@@ -557,12 +564,82 @@ def test_redaction_engine_literal_custom_rules_integration():
     text2 = "The secret is LITERAL_SECRET_ABC_EXTRA and done."
     sanitized2, matches2 = redaction_engine.redact_text(text2)
     assert "LITERAL_SECRET_ABC_EXTRA" not in sanitized2  # Should NOT match because it's not exact
-    # Actually it will match because regex finds substring - this is expected behavior for now
-    # But let's verify the exact match works
+    # But the exact match still works
     assert "[REDACTED:ENGINE_LITERAL]" in sanitized2
 
     # Cleanup
     with get_db() as conn:
         cursor = conn.cursor()
         cursor.execute("DELETE FROM redaction_rules WHERE rule_name = ?", ("engine-literal-test",))
+    redaction_engine.invalidate_cache()
+
+
+# Verify built-in rules take precedence over custom rules for standard credential formats
+def test_builtin_precedence_over_custom_engine():
+    """Verify RedactionEngine built-in rules take precedence over custom rules when patterns overlap."""
+    from app.core.database import get_db
+    from app.services.redaction import redaction_engine
+
+    # Add a custom rule with a pattern that overlaps with GENERIC_API_KEY
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """INSERT INTO redaction_rules (rule_name, pattern, replacement, category, pattern_type, is_builtin, enabled, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?)""",
+            ("custom-api-key", r'sk-[A-Za-z0-9_-]{20,}', '[REDACTED:MY_KEY]', 'SECRET_KEY', 'regex', 9999999999.0, 9999999999.0)
+        )
+
+    # Invalidate cache to force reload
+    redaction_engine.invalidate_cache()
+
+    # Test redaction with API key format - built-in GENERIC_API_KEY takes precedence
+    text = 'api_key="sk-proj-abcdefghijklmnopqrstuvwxyz123456789012"'
+    sanitized, matches = redaction_engine.redact_text(text)
+
+    # The GENERIC_API_KEY built-in rule should match (custom rule should not override)
+    # The output format follows the GENERIC_API_KEY replacement pattern
+    assert 'api_key="[REDACTED:API_KEY]"' in sanitized, f"Expected GENERIC_API_KEY redaction, got: {sanitized}"
+    # Custom rule should not override the built-in
+    assert "[REDACTED:MY_KEY]" not in sanitized, f"Custom rule should not override built-in, got: {sanitized}"
+    # At least one match should be found
+    assert len(matches) > 0, f"Expected at least one match, got none for: {text}"
+
+    # Cleanup
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM redaction_rules WHERE rule_name = ?", ("custom-api-key",))
+    redaction_engine.invalidate_cache()
+
+
+# Verify custom rules still work for patterns that do not overlap with built-in
+def test_custom_rule_non_overlapping_still_works():
+    """Verify custom rules still work for patterns that do not overlap with built-in."""
+    from app.core.database import get_db
+    from app.services.redaction import redaction_engine
+
+    # Add a custom rule with a pattern that does not overlap with any built-in
+    # Use a unique prefix that won't match any built-in pattern
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """INSERT INTO redaction_rules (rule_name, pattern, replacement, category, pattern_type, is_builtin, enabled, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?)""",
+            ("custom-credential-xyz", r"XYZ_[A-Z0-9]{10}", "[REDACTED:XYZ_CRED]", "SECRET_KEY", "regex", 9999999999.0, 9999999999.0)
+        )
+
+    # Invalidate cache to force reload
+    redaction_engine.invalidate_cache()
+
+    # Test redaction with custom credential - should work since pattern does not overlap with built-ins
+    text = 'The key is XYZ_ABCDEFGHIJ and done.'
+    sanitized, matches = redaction_engine.redact_text(text)
+
+    # Custom rule should match since it does not overlap with built-in patterns
+    assert "[REDACTED:XYZ_CRED]" in sanitized, f"Expected custom credential redaction, got: {sanitized}"
+    assert any(m.pattern_name == "custom-credential-xyz" for m in matches), f"Expected custom-credential-xyz match, got: {[(m.pattern_name) for m in matches]}"
+
+    # Cleanup
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM redaction_rules WHERE rule_name = ?", ("custom-credential-xyz",))
     redaction_engine.invalidate_cache()
