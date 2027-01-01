@@ -31,6 +31,8 @@ def setup_test_db():
     # Re-seed database to ensure demo traces and rules exist
     from app.core.seed import seed_database
     seed_database()
+    from app.services.redaction import redaction_engine
+    redaction_engine.invalidate_cache()
     yield
 
 
